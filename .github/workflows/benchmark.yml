@@ -19,7 +19,7 @@ env:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-24.04
+    runs-on: warp-ubuntu-2404-x64-4x
     timeout-minutes: 25
     steps:
       - name: Record runner and install pinned Rust
