@@ -1,0 +1,56 @@
+name: bat release build and tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, warpbuild]
+    paths:
+      - .github/workflows/benchmark.yml
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BAT_REVISION: 979ba22628bc9d8171f2cffca2bd5c90c9fc0a9e
+  RUST_VERSION: '1.91.1'
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Record runner and install pinned Rust
+        run: |
+          cat /etc/os-release
+          lscpu | sed -n -E '/^(Architecture|CPU\(s\)|Model name):/p'
+          printf 'CARGO_HOME=%s\nCARGO_TARGET_DIR=%s\n' \
+            "$RUNNER_TEMP/benchmark-cargo" "$RUNNER_TEMP/benchmark-target" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustc "+$RUST_VERSION" --version
+
+      - name: Check out bat v0.26.1
+        run: |
+          git init --quiet bat
+          git -C bat remote add origin https://github.com/sharkdp/bat.git
+          git -C bat fetch --quiet --depth 1 origin "$BAT_REVISION"
+          git -C bat checkout --quiet --detach FETCH_HEAD
+          git -C bat submodule update --init --recursive --depth 1
+
+      - name: Fetch locked dependencies
+        working-directory: bat
+        run: cargo "+$RUST_VERSION" fetch --locked --target x86_64-unknown-linux-gnu
+
+      - name: Build the release and run unit and integration tests
+        working-directory: bat
+        env:
+          CARGO_BUILD_JOBS: '4'
+          RUST_TEST_THREADS: '4'
+        run: |
+          started=$SECONDS
+          cargo "+$RUST_VERSION" test --release --locked --offline
+          elapsed=$((SECONDS - started))
+          printf 'Build and tests: %dm %02ds (%d seconds)\n' \
+            "$((elapsed / 60))" "$((elapsed % 60))" "$elapsed" | tee -a "$GITHUB_STEP_SUMMARY"
