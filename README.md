@@ -1,23 +1,31 @@
 # GitHub Actions runner benchmark
 
-This benchmark builds and runs the tests for [bat v0.26.1](https://github.com/sharkdp/bat/releases/tag/v0.26.1), an open source Rust command-line tool. It fetches an upstream commit and its submodules, installs Rust 1.91.1, and uses the checked-in `Cargo.lock`. The job runs on Ubuntu 24.04 x86-64 with 4 vCPUs. There is no restored build cache or artificial wait.
+Both runners use Ubuntu 24.04 x86-64 with 4 vCPUs. Each run fetches the pinned project and locked Cargo dependencies, then compiles and runs tests with fresh build directories, four Cargo build jobs, and four test threads.
 
-After dependency downloads, the timed step runs `cargo test --release --locked --offline` with four build jobs and four test threads. The step writes its build-and-test time to the run summary. GitHub Actions also reports the whole job duration, including setup and downloads.
+## Workloads
+
+| Project | Source | Timed command |
+| --- | --- | --- |
+| bat v0.26.1 | [Pinned commit](https://github.com/sharkdp/bat/commit/979ba22628bc9d8171f2cffca2bd5c90c9fc0a9e) · Rust 1.91.1 | `cargo test --release --locked --offline` |
+| Ruff 0.14.14 | [Pinned commit](https://github.com/astral-sh/ruff/commit/8b2e7b36f246b990fe473a84eef25ff429e59ecf) · Rust 1.92.0 | `CARGO_PROFILE_RELEASE_LTO=thin cargo test --release --locked --offline --package ruff --package ruff_linter --package ruff_formatter` |
 
 ## Run the benchmark
 
-Open **Actions → bat release build and tests → Run workflow**. On `main`, `build-and-test` uses GitHub's `ubuntu-24.04` runner. To use WarpBuild in an organization that has enabled it for this public repository, change the job's `runs-on` line to `warp-ubuntu-2404-x64-4x`. The rest of the workflow can be reused as-is. The workflow only runs on a manual dispatch or on pushes that change the workflow on `main` or `warpbuild`.
+Open **Actions → Rust release build and tests → Run workflow**. Choose `main` for GitHub's `ubuntu-24.04` runner or `warpbuild` for `warp-ubuntu-2404-x64-4x`. Select **ruff** or **bat**. Pushes that change the workflow on either branch run Ruff. The workflow on the two branches differs only in the `runs-on` line.
 
 ## Recorded runs
 
-| Runner | Full job | Release build and tests | Tests passed |
-| --- | ---: | ---: | ---: |
-| [GitHub-hosted Ubuntu 24.04](https://github.com/adityaoberai/actions-runner-benchmark/actions/runs/47771425481/job/146468554127) | 4m 02s | 2m 26s | 349 |
+| Workload | Runner | Full job | Release build and tests | Tests passed |
+| --- | --- | ---: | ---: | ---: |
+| bat | [GitHub-hosted](https://github.com/adityaoberai-ci-lab/actions-runner-benchmark/actions/runs/47771425481/job/146468554127) | 4m 02s | 2m 26s | 349 |
+| bat | [WarpBuild](https://github.com/adityaoberai-ci-lab/actions-runner-benchmark/actions/runs/47841775668/job/146801183709) | 3m 47s | 1m 48s | 349 |
+| Ruff | [GitHub-hosted](https://github.com/adityaoberai-ci-lab/actions-runner-benchmark/actions/runs/47871910120/job/146813354908) | 8m 52s | 8m 33s | 3,058 |
+| Ruff | [WarpBuild](https://github.com/adityaoberai-ci-lab/actions-runner-benchmark/actions/runs/47872056958/job/146813866868) | 6m 59s | 6m 45s | 3,058 |
 
-The full job time uses the job's start and completion timestamps. The build-and-test time comes from the workflow's timed step.
+Full job time uses the job's start and completion timestamps. The timed build and tests start after dependency downloads. Each row represents one successful run. The runners have the same vCPU count and architecture and use different CPU models.
 
-## Compare runner time and cost
+GitHub's standard hosted runner is free for this public repository. The list prices for paid 4-core Linux capacity are $0.012/min for GitHub's larger runner and $0.008/min for WarpBuild's x86-64 runner.
 
-Compare successful runs of the same workload and use the whole job duration when estimating per-run costs. Standard GitHub-hosted runners are free on public repositories. For a paid-runner comparison, GitHub lists its 4-core Linux larger runner at $0.012/min and WarpBuild lists its 4-vCPU Linux x86-64 runner at $0.008/min. The paid GitHub SKU is a price reference for the same core count. The baseline here uses GitHub's free public runner.
+WarpBuild reported $0.032 for the bat job and $0.056 for the Ruff job. Applying GitHub's paid 4-core rate to the measured GitHub durations, rounded up to whole minutes, gives $0.060 and $0.108 respectively.
 
 [GitHub runner specifications](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) · [GitHub pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing) · [WarpBuild pricing](https://www.warpbuild.com/pricing)
