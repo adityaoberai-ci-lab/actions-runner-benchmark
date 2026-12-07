@@ -1,7 +1,13 @@
-name: bat release build and tests
+name: Rust release build and tests
 
 on:
   workflow_dispatch:
+    inputs:
+      workload:
+        description: Rust project to benchmark
+        type: choice
+        options: [ruff, bat]
+        default: ruff
   push:
     branches: [main, warpbuild]
     paths:
@@ -14,43 +20,68 @@ defaults:
     shell: bash
 
 env:
-  BAT_REVISION: 979ba22628bc9d8171f2cffca2bd5c90c9fc0a9e
-  RUST_VERSION: '1.91.1'
+  WORKLOAD: ${{ inputs.workload || 'ruff' }}
 
 jobs:
   build-and-test:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
-      - name: Record runner and install pinned Rust
+      - name: Select the pinned workload and record the runner
         run: |
-          cat /etc/os-release
-          lscpu | sed -n -E '/^(Architecture|CPU\(s\)|Model name):/p'
+          case "$WORKLOAD" in
+            ruff)
+              printf '%s\n' \
+                'SOURCE_REPOSITORY=astral-sh/ruff' \
+                'SOURCE_REVISION=8b2e7b36f246b990fe473a84eef25ff429e59ecf' \
+                'RUST_VERSION=1.92.0'
+              ;;
+            bat)
+              printf '%s\n' \
+                'SOURCE_REPOSITORY=sharkdp/bat' \
+                'SOURCE_REVISION=979ba22628bc9d8171f2cffca2bd5c90c9fc0a9e' \
+                'RUST_VERSION=1.91.1'
+              ;;
+            *)
+              printf 'Unknown workload: %s\n' "$WORKLOAD" >&2
+              exit 1
+              ;;
+          esac >> "$GITHUB_ENV"
           printf 'CARGO_HOME=%s\nCARGO_TARGET_DIR=%s\n' \
             "$RUNNER_TEMP/benchmark-cargo" "$RUNNER_TEMP/benchmark-target" >> "$GITHUB_ENV"
+          cat /etc/os-release
+          lscpu | sed -n -E '/^(Architecture|CPU\(s\)|Model name):/p'
+
+      - name: Install the pinned Rust toolchain
+        run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal
           rustc "+$RUST_VERSION" --version
 
-      - name: Check out bat v0.26.1
+      - name: Check out the pinned source
         run: |
-          git init --quiet bat
-          git -C bat remote add origin https://github.com/sharkdp/bat.git
-          git -C bat fetch --quiet --depth 1 origin "$BAT_REVISION"
-          git -C bat checkout --quiet --detach FETCH_HEAD
-          git -C bat submodule update --init --recursive --depth 1
+          git init --quiet source
+          git -C source remote add origin "https://github.com/$SOURCE_REPOSITORY.git"
+          git -C source fetch --quiet --depth 1 origin "$SOURCE_REVISION"
+          git -C source checkout --quiet --detach FETCH_HEAD
+          git -C source submodule update --init --recursive --depth 1
 
       - name: Fetch locked dependencies
-        working-directory: bat
+        working-directory: source
         run: cargo "+$RUST_VERSION" fetch --locked --target x86_64-unknown-linux-gnu
 
-      - name: Build the release and run unit and integration tests
-        working-directory: bat
+      - name: Build the release and run tests
+        working-directory: source
         env:
           CARGO_BUILD_JOBS: '4'
           RUST_TEST_THREADS: '4'
         run: |
           started=$SECONDS
-          cargo "+$RUST_VERSION" test --release --locked --offline
+          if [[ "$WORKLOAD" == 'ruff' ]]; then
+            CARGO_PROFILE_RELEASE_LTO=thin cargo "+$RUST_VERSION" test --release --locked --offline \
+              --package ruff --package ruff_linter --package ruff_formatter
+          else
+            cargo "+$RUST_VERSION" test --release --locked --offline
+          fi
           elapsed=$((SECONDS - started))
           printf 'Build and tests: %dm %02ds (%d seconds)\n' \
             "$((elapsed / 60))" "$((elapsed % 60))" "$elapsed" | tee -a "$GITHUB_STEP_SUMMARY"
